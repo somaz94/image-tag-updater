@@ -231,6 +231,16 @@ jobs:
       - name: Configure Git Safe Directory
         run: git config --global --add safe.directory ${{ github.workspace }}
 
+      - name: Stage the action from this commit
+        # ./ runs the image pinned in action.yml, not this commit's code.
+        run: |
+          set -euo pipefail
+          mkdir .action
+          git archive HEAD | tar -x -C .action
+          sed -i -E "s|^(\s*image:\s*)docker://.*|\1'Dockerfile'|" .action/action.yml
+          grep -qE "^\s*image: 'Dockerfile'$" .action/action.yml
+          echo '/.action/' >> .git/info/exclude
+
       - name: Set short sha
         id: vars
         run: |
@@ -238,7 +248,7 @@ jobs:
 
       - name: ${{ matrix.name }}
         id: update-tag
-        uses: ./
+        uses: ./.action
         continue-on-error: ${{ matrix.continue_on_error || false }}
         with:
           target_path: charts/somaz/api
@@ -269,6 +279,37 @@ jobs:
           echo "Changes Made: ${{ steps.update-tag.outputs.changes_made }}"
           echo "Commit SHA: ${{ steps.update-tag.outputs.commit_sha_short }}"
           echo "Full Commit SHA: ${{ steps.update-tag.outputs.commit_sha }}"
+
+      - name: Verify outputs
+        env:
+          OUTCOME: ${{ steps.update-tag.outcome }}
+          EXPECT_FAILURE: ${{ matrix.continue_on_error || false }}
+          NEW_TAG_APPLIED: ${{ steps.update-tag.outputs.new_tag_applied }}
+          EXPECTED_TAG: ${{ format('{0}{1}{2}', matrix.tag_prefix || '', matrix.new_tag || steps.vars.outputs.short_sha, matrix.tag_suffix || '') }}
+          CHANGES_MADE: ${{ steps.update-tag.outputs.changes_made }}
+          FILES_UPDATED: ${{ steps.update-tag.outputs.files_updated }}
+        run: |
+          if [ "$EXPECT_FAILURE" = "true" ]; then
+            if [ "$OUTCOME" != "failure" ]; then
+              echo "FAIL: expected the action to fail, got outcome=$OUTCOME"
+              exit 1
+            fi
+            echo "PASS: failed as expected"
+            exit 0
+          fi
+          if [ "$NEW_TAG_APPLIED" != "$EXPECTED_TAG" ]; then
+            echo "FAIL: expected new_tag_applied=$EXPECTED_TAG, got '$NEW_TAG_APPLIED'"
+            exit 1
+          fi
+          if [ "$CHANGES_MADE" != "true" ] && [ "$CHANGES_MADE" != "false" ]; then
+            echo "FAIL: expected changes_made true or false, got '$CHANGES_MADE'"
+            exit 1
+          fi
+          if ! [[ "$FILES_UPDATED" =~ ^[0-9]+$ ]]; then
+            echo "FAIL: expected a numeric files_updated, got '$FILES_UPDATED'"
+            exit 1
+          fi
+          echo "PASS: outputs verified"
 
   ci-result:
     name: CI Result
