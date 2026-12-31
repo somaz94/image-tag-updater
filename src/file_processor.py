@@ -26,8 +26,7 @@ class FileProcessor:
             with open(file_path, "r") as f:
                 content = f.read()
 
-            pattern = rf"^\s*{re.escape(self.config.tag_string)}:"
-            if not re.search(pattern, content, re.MULTILINE):
+            if not self._tag_line_pattern().search(content):
                 self.logger.error(
                     f"Tag string '{self.config.tag_string}' not found in file: {file_path}"
                 )
@@ -41,7 +40,7 @@ class FileProcessor:
         key = re.escape(self.config.tag_string)
         # [ \t], not \s: \s spans newlines, so an empty `tag:` would swallow the next line.
         return re.compile(
-            rf"^([ \t]*{key}:)[ \t]*"
+            rf"^([ \t]*{key}:)(?=[ \t]|$)[ \t]*"
             r"""(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#][^\n]*?))?"""
             r"([ \t]+#[^\n]*)?[ \t]*$",
             re.MULTILINE,
