@@ -142,6 +142,26 @@ class TestMain:
         assert "abc123d" in content
 
     @patch("main.GitOperations")
+    def test_preserves_keys_with_tag_prefix(self, mock_git_cls, tmp_path):
+        values = tmp_path / "values.yaml"
+        values.write_text("image:\n  tag:owner: platform\n  tag: v1.0.0 # pinned\n")
+        output = tmp_path / "github_output"
+        mock_git_cls.return_value.commit_and_push.return_value = "abc123def4567890"
+        env = self._env(
+            ".",
+            TARGET_VALUES_FILE=str(values),
+            DRY_RUN="false",
+            GITHUB_OUTPUT=str(output),
+        )
+        with patch.dict(os.environ, env, clear=True):
+            main()
+
+        assert values.read_text() == (
+            'image:\n  tag:owner: platform\n  tag: "v2.0.0" # pinned\n'
+        )
+        assert "old_tags<<EOF\nv1.0.0\nEOF\n" in output.read_text()
+
+    @patch("main.GitOperations")
     def test_debug_mode_directory_listing(self, mock_git_cls, tmp_path):
         values = tmp_path / "values.yaml"
         values.write_text('image:\n  tag: "v1.0.0"\n')
